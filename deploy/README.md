@@ -44,7 +44,7 @@ scripts/main.py 是规划辅助，不生成完整 ST 程序。协议脚本只验
 
 ## 公开包
 
-从 [GitHub Releases](https://github.com/BenPeng0205/cr-st-expert/releases) 下载版本对应的 ZIP 和 SHA-256 清单。解包前核对 ZIP 的哈希。维护者使用 scripts/build_public_package.py 构建 ZIP 和文件哈希清单。只包含：
+从 [GitHub Releases](https://github.com/BenPeng0205/cr-st-expert/releases) 选择版本，在 Assets 下载对应的 standalone ZIP 和 SHA-256 校验文件。当前正式版见 [Latest Release](https://github.com/BenPeng0205/cr-st-expert/releases/latest)。解包前核对 ZIP 的哈希。维护者使用 scripts/build_public_package.py 构建 ZIP 和文件哈希清单。只包含：
 SKILL.md、README.md、README.zh-CN.md、CHANGELOG.md、LICENSE、requirements.txt、config.yaml、command.yaml、test-prompts.json，以及 assets、rules、references、templates、examples、scripts、test、evals、deploy 和公开产品契约。
 
 不包含 .git、output、缓存、内部规划、历史用户提示、执行日志或外部记忆配置。分享包之前执行 public_asset_guard.py，禁止将当前整个研发目录直接压缩公开。

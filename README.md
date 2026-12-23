@@ -438,7 +438,7 @@ SyncBridge brings engineering code into the AI workflow; cr-st-expert brings the
 
 ## Download and installation
 
-[Releases and SHA-256 checksums](https://github.com/BenPeng0205/cr-st-expert/releases) · [Deployment guide](deploy/README.md) · [MIT license](LICENSE)
+[Download v4.1.0 ZIP](https://github.com/BenPeng0205/cr-st-expert/releases/download/v4.1.0/cr-st-expert-4.1.0-standalone.zip) · [All versions and SHA-256 checksums](https://github.com/BenPeng0205/cr-st-expert/releases) · [Deployment guide](deploy/README.md) · [MIT license](LICENSE)
 
 Keep `SKILL.md` directly inside the `cr-st-expert` folder, alongside its supporting directories. Most detailed rules are currently in Chinese; this homepage is an English product introduction, not a complete English localization of the rule library.
 

@@ -426,6 +426,6 @@ SyncBridge 把工程代码带进 AI 工作流；cr-st-expert 则把编程要求�
 
 ## 下载与部署
 
-[发布下载与 SHA-256 校验](https://github.com/BenPeng0205/cr-st-expert/releases) · [部署说明](deploy/README.md) · [MIT 许可](LICENSE)
+[下载 v4.1.0 独立安装包](https://github.com/BenPeng0205/cr-st-expert/releases/download/v4.1.0/cr-st-expert-4.1.0-standalone.zip) · [全部版本与 SHA-256 校验](https://github.com/BenPeng0205/cr-st-expert/releases) · [部署说明](deploy/README.md) · [MIT 许可](LICENSE)
 
 当前公开的是源码与规则资料，尚未完成完整的独立干净机器验收，包内元数据保留 `NOT_RELEASE_ELIGIBLE`。

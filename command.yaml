@@ -1,6 +1,6 @@
 name: cr-st-expert
 command: cr-st-expert
-version: 4.1.0-rc.1
+version: 4.1.0
 description: 独立的 CODESYS ST 编程规范
 requires_tools: false
 input: natural_language_or_st_code
