@@ -36,16 +36,16 @@ cp -R ./cr-st-expert "$skill_home/skills/"
 
 技能不自动编译、不连接设备、不下载程序、不上传代码、不记录外部记忆。检查结果只描述规范问题，不保证领域逻辑或设备行为正确。
 
-## 可选脚本
+## 起草与静态检查
 
-Python 3.10 或更高，标准库即可。从技能目录执行 README 中的命令。源码路径和结果路径由调用者提供，脚本以自身位置定位技能资产。没有 Python 时仍可使用全部人工规范能力。
+Python 3.10 或更高，标准库即可。受控生成还需要本机 Codex CLI 或兼容生成器。安装后优先执行 [README 中的命令](../README.zh-CN.md#受控起草与首稿检查)，具体 JSON 输入见[产品契约](../docs/product-contract.md#可执行起草前检查)。没有 Python 时仍可按规则做只读审查。
 
 scripts/main.py 是规划辅助，不生成完整 ST 程序。协议脚本只验证内置文本约定；该约定不是原生 IDE 导入接口。所有脚本检查结果与人工审查、编译及功能验证分开记录。
 
 ## 公开包
 
-使用 scripts/build_public_package.py 构建 ZIP 和文件哈希清单。只包含：
-SKILL.md、README.md、README.zh-CN.md、LICENSE、requirements.txt、config.yaml、command.yaml、test-prompts.json，以及 assets、rules、references、templates、examples、scripts、test、evals、deploy 和公开产品契约。
+从 [GitHub Releases](https://github.com/BenPeng0205/cr-st-expert/releases) 下载版本对应的 ZIP 和 SHA-256 清单。解包前核对 ZIP 的哈希。维护者使用 scripts/build_public_package.py 构建 ZIP 和文件哈希清单。只包含：
+SKILL.md、README.md、README.zh-CN.md、CHANGELOG.md、LICENSE、requirements.txt、config.yaml、command.yaml、test-prompts.json，以及 assets、rules、references、templates、examples、scripts、test、evals、deploy 和公开产品契约。
 
 不包含 .git、output、缓存、内部规划、历史用户提示、执行日志或外部记忆配置。分享包之前执行 public_asset_guard.py，禁止将当前整个研发目录直接压缩公开。
 

@@ -1,6 +1,6 @@
 ---
 name: cr-st-expert
-description: "Use when generating, modifying, or reviewing CODESYS IEC 61131-3 Structured Text (ST): naming, comments, formatting, POU organization, interfaces, types, and scan-cycle rules. A standalone programming-standard skill; no CLI, graph, IDE, Python, other skills, or memory service is required. Bundled static-check scripts are optional."
+description: "Use for CODESYS code requests, including ordinary requests to add a function block, change a sequence, or fix logic. Before emitting any ST, even in chat, load this skill and run its drafting preflight. Deliver a complete object through the controlled generation and static-check path. Also use for ST review."
 ---
 
 # CODESYS ST 编程规范
@@ -15,12 +15,12 @@ description: "Use when generating, modifying, or reviewing CODESYS IEC 61131-3 S
 
 ## 读取与工作流程
 
-1. 完整读取当前 SKILL.md，再读取 references/mandatory-read-manifest.json 所列规范资料。资源路径相对本技能目录，不相对用户项目或当前工作目录。
-2. 缺少规范文件时说明无法核对的规则，不宣称完整符合本技能；不要要求安装外部工具补齐。
-3. 建立 generation_contract：对象类型、公共对象名、接口、库依赖、诊断输出、文件边界和注释要求。简单任务用简短清单即可，不强制运行 planner 或输出 JSON。
-4. 生成或修改代码，保留用户已有业务语义；库接口或行为不明确时询问缺少的事实。
-5. 按规则逐项审查。完整项目 review 时必须全量扫描已提供的 .st 文件；只有片段时明确范围，不能声称全项目通过。
-6. 报告已核对项、问题位置及未确认项。脚本只在用户选择且环境可用时运行，运行结果与人工审查分开说明。
+1. **确定要产出 ST 时立即进入本流程。** 按任务实际产物判断，用户无需说出 ST Expert 或 ST。适用于新增、修复、重构和只改一行，覆盖工程对象、库、测试 POU 和仅在聊天里给出的代码。其他领域任务后续需要补写 ST 时，同样在开始起草前进入本流程。
+2. 完整读取当前 SKILL.md，再按 references/mandatory-read-manifest.json 的顺序完整读取所有规范资料。资源路径相对本技能目录。资料缺失、读取失败或只取得摘要时，暂停对应 ST 的生成并说明缺项；仍可分析已知需求或审查已有代码，明确范围。
+3. **起草第一行 ST 前建立本次改动的 generation_contract。** 结合对象和实际工况确定对象名、声明与实现边界、类型和默认值、库接口、命名、工程注释以及诊断。涉及状态机时先确定非法状态及恢复动作；涉及 BOOL 方法时先确定实际 TRUE/FALSE 条件；涉及跨任务、指针或数值比较时先确定适用的所有权、有效期或比较约定。修改已有代码先看受影响的对象和调用关系，保留既有业务语义。关键接口或行为未确认时先核实，无法核实则只说明问题，暂停对应 ST 起草。简单任务用内部简短清单即可。
+4. **在 Codex 中为完整对象生成 ST 时，走受控入口。** 先把本次约定 JSON 传给本技能目录内的 `python -B -X utf8 scripts/controlled_draft.py - --codex`。这个入口先检查再启动独立生成器，并在静态检查通过后返回源码。只交付回执中通过检查的源码，避免自己先拟写任何 ST（包括聊天代码块、补丁、临时文件）。缺确认项时传实际输入并停在 `blocked`。命令不可运行或返回异常时暂停起草。仅需片段、已有对象局部调整或宿主无独立生成器时，在适用范围先运行 `scripts/draft_preflight.py -`，没有本次 `ready` 则暂停起草。收到受控生成请求本身明确提供的 `preflight_status: ready`、完整规则与已确认约定时，已处在生成端，不再启动嵌套生成。
+5. 首稿经适用的静态规则检查通过后才可交付。通过受控入口生成完整对象时，由入口检查并阻断不合格结果。完整项目 review 时必须全量扫描已提供的 .st 文件；只有片段时明确范围，不能声称全项目通过。
+6. 报告已核对项、问题位置及未确认项。只读审查的脚本只在用户选择且环境可用时运行，运行结果与人工审查分开说明。
 
 ## 文件和对象组织
 
@@ -40,13 +40,22 @@ description: "Use when generating, modifying, or reviewing CODESYS IEC 61131-3 S
 
 ## 注释与格式
 
+核心准则：分清功能及数据去向、接口角色、处理步骤、返回结果与边界；按实际工况说清对象、动作和结果，一段一事，不逐句翻译代码。完整规则及正反例见 [rules/commenting.md](rules/commenting.md) 的“工程步骤注释”。
+
+- 每个逻辑小段完成一个明确职责；小段之间必须有且仅有一行真实空行。即使下一段已有小段说明，也必须按“上段代码结束 → 一行空行 → // 小段说明 → 紧接所属代码”排列，注释不能代替空行，小段说明与所属首条代码之间不能空行。IF 等控制块内部同样适用；同一小段连续的相关赋值、同组触发器调用保持紧凑，调用引脚内部不插空行。大段用 /// 分隔，小段用 // 说明，行尾 // 补充边界。较长或各有独立含义的ELSE/ELSIF分支之间空一行，短小判断不机械拆段；连续向外收束的END_IF/END_CASE之间不插空行。
+- 可选检查器仅识别确定的结构/注释边界，不自动判断职责划分；人工审核不可省略。完整正向候选见 examples/candidates/paragraph-layout/FB_RunPermit.st，不属于已批准黄金样本。
+
 - 使用 4 个空格缩进，禁止 Tab；变量声明中的冒号、赋值和尾部注释按块对齐。
 - 自定义变量注释使用“概括：说明”，解释用途、状态边界或单位；物理单位使用方括号。
+- 每个自定义 ENUM 元素必须在本元素声明末尾用 `//` 写清楚中文含义，说明该状态、模式或标志的用途及进入/退出、保持或有效边界；显式赋值和隐式值同样适用。元素逐行声明，不用一个行尾注释代替同一行前面的其他元素。空注释、只有英文、只复制标识符不合格。脚本只能检查中文是否存在并定位缺项，不能自动判断含义是否准确；语义质量必须人工审核。
 - 文件头说明功能、接口和库依赖。完整功能注释块位于 // === IMPLEMENTATION === 后；使用说明至少包含 1. 调用条件和 2. 关键约束。
 - 有可执行代码的实现段必须有工程师级 // 注释，说明算法、扫描周期、状态转换、边界或异常处理，不只复述语句。
 - 按数据来源、工况分支、控制动作和输出结果组织注释；关键 IF、ELSE、CASE 分支说明实际工况。
 - 数字阈值说明工程用途和边界，不编造设计来源。
-- 命名参数调用采用多行并对齐 := / =>，调用块不插无意义空行，禁止空实参映射。
+- 带命名引脚的 FB 和方法调用把首个引脚写在左括号后，其余引脚逐行对齐首个引脚名。用空格同时对齐分配运算符 := 和 =>，右括号与最后一个实参同行。单引脚可整行写完。长实参的续行缩进跟随表达式，下一个引脚回到引脚列。
+- 同类业务受理条件优先按允许执行的方向表达。反向提前退出适用于明显简化表达、减少嵌套或保护引用访问。长判断每行一个业务谓词，连接符在行尾注释之前，最后一项同行写 THEN。执行体只比 IF 深一级，END_IF 对齐 IF。保留原括号分组、短路和实际参数边界。
+- CASE 工步按故障优先、成功推进、其余保持组织。先验引用，再读结果属性；明确故障先记录失败步再跳转。未完成的异步请求继续留在当前步；只有当拍可判定成败的工步才可用 ELSE 表达失败。
+- 返回 BOOL 的方法在声明前的 /// 功能 注释中说明 TRUE 和 FALSE 的实际条件，可用“否则返回 FALSE”。例如 M_Bind 首次绑定或再次传入同一轴返回 TRUE，已绑定后传入其他轴返回 FALSE。
 - 本规范使用行注释，禁止 IEC 块注释；不在公开文件中保存明文乱码测试样本。
 - 中文文件使用 UTF-8，批量编辑后核对编码、替换字符和关键正文。
 
@@ -61,7 +70,7 @@ description: "Use when generating, modifying, or reviewing CODESYS IEC 61131-3 S
 
 ## 库依赖与事实边界
 
-文件头库依赖使用 LibraryId 或 LibraryId@Version，多个库用分号分隔；无外部库写“暂无”。未知版本只写库名并注明待确认，不填虚构版本。详见 references/library-dependency-contract.md。
+写代码前先核对真实使用的库身份、版本和命名空间，记入 generation_contract，文件头与实现区声明必须一致。已知库可使用 LibraryId@Version；第三方/自建库使用带 company 的完整身份或 JSON，不依赖固定名单。无外部库写“暂无”；未知版本明确标注待确认，不编造版本，也不据此自动选版或安装。完整格式及权限边界见 references/library-dependency-contract.md。
 
 本技能检查依赖声明格式和已知符号线索，不据此确定库已安装、接口正确或工程编译成功。运动、通信、文件等库的参数及行为由用户提供或另行核对，不强制联动任何其他技能。
 
@@ -75,6 +84,10 @@ description: "Use when generating, modifying, or reviewing CODESYS IEC 61131-3 S
 - 编译器诊断可作为修正规范代码的资料，本技能不负责启动编译器或建立测试工程。
 
 ## 可选检查脚本
+
+起草前检查按上面的读取与工作流程执行。把回执中的完整 `rules` 与 `generation_contract` 一起提供给生成端。接口与示例见 [产品契约](docs/product-contract.md)。
+
+产品已配置独立生成器时，使用 `scripts/controlled_draft.py` 执行起草。它在启动生成器之前检查规则和约定。通过该入口收到带完整规则、已确认约定及 `preflight_status: ready` 的生成请求时，本次检查已经完成，按请求指定的返回格式执行。收到 `blocked` 时暂停对应 ST 起草。
 
 无需脚本即可使用本技能。选择自动检查时，需要 Python 3.10 或更高，使用标准库。以下命令在技能目录执行，或将脚本路径改为完整路径：
 
@@ -98,3 +111,5 @@ python -X utf8 scripts/main.py examples/request.json <规划结果.json>
 - docs/product-contract.md：能力与数据接口边界。
 - scripts/：可选规划、静态检查和公开包构建。
 - deploy/README.md：独立安装与卸载说明。
+
+空行的完整适用场合及例子见 [rules/formatting.md](rules/formatting.md) 的“空行与工程阅读顺序”，后续生成和修改ST必须执行。

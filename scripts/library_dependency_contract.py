@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field
+from typing import Any
 
 
 DEPENDENCY_LABEL = "\u5e93\u4f9d\u8d56"
@@ -34,7 +36,7 @@ SYMBOL_DEPENDENCY_RULES = (
 
 @dataclass
 class DependencyParseResult:
-    dependencies: list[dict[str, str]] = field(default_factory=list)
+    dependencies: list[dict[str, Any]] = field(default_factory=list)
     issues: list[str] = field(default_factory=list)
     header_count: int = 0
     no_library_header_count: int = 0
@@ -45,10 +47,28 @@ def canonical_dependency_name(name: str) -> str:
     return ALIASES.get(stripped, stripped)
 
 
+def _unique_fields(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate library identity field")
+        result[key] = value
+    return result
+
+
 def split_dependency_value(value: str) -> tuple[list[str], list[str]]:
     stripped = value.strip()
     if not stripped:
         return [], ["library dependency must not be empty; use \u6682\u65e0 when unknown."]
+    if stripped.startswith(("{", "[")):
+        try:
+            data = json.loads(stripped, object_pairs_hook=_unique_fields)
+            items = data if isinstance(data, list) else [data]
+            if not items or not all(isinstance(item, dict) for item in items):
+                raise ValueError("Expected identity object or nonempty object array")
+            return [json.dumps(item, ensure_ascii=False) for item in items], []
+        except ValueError:
+            return [], ["invalid library dependency JSON identity."]
     if stripped in NO_LIBRARY_VALUES:
         return [], []
     if "," in stripped or "\uff0c" in stripped:
@@ -56,19 +76,53 @@ def split_dependency_value(value: str) -> tuple[list[str], list[str]]:
     return [item.strip() for item in re.split(r"[;\uff1b]", stripped) if item.strip()], []
 
 
-def parse_dependency_token(token: str) -> tuple[dict[str, str] | None, str | None]:
+def parse_dependency_token(token: str) -> tuple[dict[str, Any] | None, str | None]:
     raw = token.strip().strip("`")
     if not raw or raw in NO_LIBRARY_VALUES:
         return None, None
-    if "(" in raw or ")" in raw:
+    if raw.startswith("{"):
+        try:
+            item = json.loads(raw, object_pairs_hook=_unique_fields)
+        except ValueError:
+            return None, "invalid library dependency JSON identity."
+        fields = {"name", "company", "version", "version_policy", "namespace", "repository",
+                  "placeholder", "source", "sha256", "optional"}
+        if (not isinstance(item, dict) or set(item) - fields
+                or not item.get("name") or not item.get("company")
+                or any(not isinstance(value, str) or not value.strip()
+                       or any(ord(char) < 32 for char in value)
+                       for key, value in item.items() if key != "optional")
+                or ("optional" in item and type(item["optional"]) is not bool)):
+            return None, "invalid library dependency identity field."
+        version, policy = item.get("version", ""), item.get("version_policy", "")
+        if (bool(version) == bool(policy) or (version and not VERSION_PATTERN.fullmatch(version))
+                or (policy and policy not in VERSION_POLICY_VALUES)):
+            return None, "library dependency requires one exact version or explicit version policy."
+        if "sha256" in item and not re.fullmatch(r"[a-fA-F0-9]{64}", item["sha256"]):
+            return None, "invalid library dependency SHA256."
+        return {**item, "version": version, "version_policy": policy, "raw": raw}, None
+    parts = raw.split("|")
+    base = parts[0].strip()
+    options = {}
+    for part in parts[1:]:
+        key, separator, value = part.partition("=")
+        key, value = key.strip(), value.strip()
+        if (not separator or key not in {"company", "namespace", "repository", "placeholder"}
+                or not value or key in options or any(ord(char) < 32 for char in value)):
+            return None, "invalid library dependency identity field."
+        options[key] = value
+    if options and not options.get("company"):
+        return None, "full library identity requires company."
+    raw_name = base
+    if "(" in base or ")" in base:
         return None, "library dependency must use LibraryId or LibraryId@Version, not display resolution text."
-    if raw.count("@") > 1:
+    if base.count("@") > 1:
         return None, "library dependency token can contain only one @ version separator."
-    name = raw
+    name = raw_name
     version = ""
     version_policy = ""
-    if "@" in raw:
-        name, version_text = raw.split("@", 1)
+    if "@" in base:
+        name, version_text = base.split("@", 1)
         name = name.strip()
         version_text = version_text.strip()
         if VERSION_PATTERN.fullmatch(version_text):
@@ -77,15 +131,18 @@ def parse_dependency_token(token: str) -> tuple[dict[str, str] | None, str | Non
             version_policy = version_text.lower()
         else:
             return None, "library dependency version must be exact numeric, installed, project, or default."
-    canonical = canonical_dependency_name(name)
+    if options and not version and not version_policy:
+        return None, "full library identity requires an explicit version or version policy."
+    canonical = name.strip() if options else canonical_dependency_name(name)
     if not LIBRARY_ID_PATTERN.fullmatch(canonical):
         return None, "library dependency must use an explicit LibraryId, not a platform label or display text."
-    return {"name": canonical, "version": version, "version_policy": version_policy, "raw": raw}, None
+    return {"name": canonical, "version": version, "version_policy": version_policy, "raw": raw, **options}, None
 
 
 def parse_library_dependencies(content: str) -> DependencyParseResult:
     result = DependencyParseResult()
-    versions_by_name: dict[str, set[str]] = {}
+    versions_by_name: dict[tuple[str, str, str], set[str]] = {}
+    options_by_name: dict[tuple[str, str, str], set[tuple[Any, ...]]] = {}
     for match in DEPENDENCY_LINE_PATTERN.finditer(content):
         result.header_count += 1
         value = match.group("value").strip()
@@ -102,13 +159,19 @@ def parse_library_dependencies(content: str) -> DependencyParseResult:
             if item is None:
                 continue
             result.dependencies.append(item)
-            if item["version"]:
-                versions_by_name.setdefault(item["name"], set()).add(item["version"])
-    for name, versions in sorted(versions_by_name.items()):
+            identity = (item["name"], item.get("company", ""), item.get("repository", ""))
+            version_choice = item["version"] or item["version_policy"] or "unspecified"
+            versions_by_name.setdefault(identity, set()).add(version_choice)
+            options_by_name.setdefault(identity, set()).add((item.get("namespace"), item.get("placeholder"),
+                item.get("sha256", "").lower(), item.get("optional", False)))
+    for (name, company, repository), versions in sorted(versions_by_name.items()):
         if len(versions) > 1:
             result.issues.append(
-                f"library dependency {name} declares conflicting exact versions: {', '.join(sorted(versions))}."
+                f"library dependency {name} declares conflicting exact versions or version policies: {', '.join(sorted(versions))}."
             )
+    for (name, company, repository), options in sorted(options_by_name.items()):
+        if len(options) > 1:
+            result.issues.append(f"library dependency {name} declares conflicting identity options.")
     return result
 
 

@@ -41,10 +41,8 @@ IF NOT bEnable THEN
     bError       := FALSE;
     diErrorID    := 0;
     iActualSpeed := 0;
-    tonStartTimeout(
-        IN := FALSE,
-        PT := T#5s
-        );
+    tonStartTimeout(IN := FALSE,
+                    PT := T#5s);
     RETURN;
 END_IF;
 
@@ -54,30 +52,25 @@ IF bReset THEN
 END_IF;
 
 // 目标速度先统一限幅，再进入状态机，防止后续分支重复处理速度边界。
-iTargetSpeed := F_LimitSpeed(
-    iValue := iRequestedSpeed,
-    iMin   := 0,
-    iMax   := 3000
-    );
+iTargetSpeed := F_LimitSpeed(iValue := iRequestedSpeed,
+                             iMin   := 0,
+                             iMax   := 3000);
 
 CASE eState OF
     E_MotorState.iIdle:
         // 空闲态关闭启动超时定时器，只在收到运行命令后切换到启动流程。
         bRunning := FALSE;
-        tonStartTimeout(
-            IN := FALSE,
-            PT := T#5s
-            );
+        tonStartTimeout(IN := FALSE,
+                        PT := T#5s);
+
         IF bRun THEN
             eState := E_MotorState.iStarting;
         END_IF;
 
     E_MotorState.iStarting:
         // 启动态持续喂入定时器，用于识别电机迟迟无法达到目标速度的异常。
-        tonStartTimeout(
-            IN := TRUE,
-            PT := T#5s
-            );
+        tonStartTimeout(IN := TRUE,
+                        PT := T#5s);
         iActualSpeed := iActualSpeed + 100;
         IF iActualSpeed >= iTargetSpeed THEN
             iActualSpeed := iTargetSpeed;
@@ -94,10 +87,8 @@ CASE eState OF
     E_MotorState.iRunning:
         // 运行态将模拟反馈同步到目标速度；取消运行命令后进入受控停机。
         bRunning := TRUE;
-        tonStartTimeout(
-            IN := FALSE,
-            PT := T#5s
-            );
+        tonStartTimeout(IN := FALSE,
+                        PT := T#5s);
         iActualSpeed := iTargetSpeed;
         IF NOT bRun THEN
             eState := E_MotorState.iStopping;
@@ -128,6 +119,7 @@ CASE eState OF
 END_CASE;
 
 // === METHOD M_Init ===
+/// 功能    : 初始化后返回 TRUE。本方法没有返回 FALSE 的分支。
 METHOD PUBLIC M_Init : BOOL
 VAR_INPUT
 END_VAR
@@ -144,6 +136,7 @@ iTargetSpeed := 0;
 M_Init := TRUE;
 
 // === METHOD M_ValidateSpeed ===
+/// 功能    : 速度在 0 到 3000 [rpm] 时返回 TRUE，否则返回 FALSE。
 METHOD PUBLIC M_ValidateSpeed : BOOL
 VAR_INPUT
     iCandidateSpeed : INT := 0; // 待校验的候选速度[rpm]
@@ -162,18 +155,14 @@ diErrorID    := 0;
 bRunning     := FALSE;
 eState       := E_MotorState.iIdle;
 iActualSpeed := 0;
-tonStartTimeout(
-    IN := FALSE,
-    PT := T#5s
-    );
+tonStartTimeout(IN := FALSE,
+                PT := T#5s);
 
 // === PROPERTY P_TargetSpeed ===
 PROPERTY PUBLIC P_TargetSpeed : INT
 // === GET ===
 P_TargetSpeed := iTargetSpeed;
 // === SET ===
-IF M_ValidateSpeed(
-    iCandidateSpeed := P_TargetSpeed
-    ) THEN
+IF M_ValidateSpeed(iCandidateSpeed := P_TargetSpeed) THEN
     iTargetSpeed := P_TargetSpeed;
 END_IF;

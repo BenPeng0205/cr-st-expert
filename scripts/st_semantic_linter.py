@@ -7,6 +7,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable
 
+from enum_comment_check import lint_enum_element_comments
+from paragraph_layout_check import lint_paragraph_layout
+
+from library_dependency_contract import parse_library_dependencies
+
 
 EXECUTABLE_FAMILIES = {"function_block", "function", "program"}
 ST_OBJECT_FAMILIES = EXECUTABLE_FAMILIES | {"gvl", "enum", "struct"}
@@ -90,15 +95,8 @@ def _strip_line_comment(line: str) -> str:
 def _mask_comments_and_strings(content: str) -> str:
     """Preserve line/column positions while hiding comments and string literals."""
 
-    masked = re.sub(r"\(\*.*?\*\)", lambda match: " " * len(match.group(0)), content, flags=re.DOTALL)
-    masked = re.sub(r"'(?:''|[^'])*'", lambda match: " " * len(match.group(0)), masked)
-    masked_lines = []
-    for line in masked.splitlines(keepends=True):
-        comment_index = line.find("//")
-        if comment_index >= 0:
-            line = line[:comment_index] + (" " * (len(line) - comment_index))
-        masked_lines.append(line)
-    return "".join(masked_lines)
+    ignored = r"""\(\*.*?\*\)|//[^\r\n]*|'(?:\$[^\r\n]|''|[^'\r\n])*'|"(?:\$[^\r\n]|""|[^"\r\n])*" """
+    return re.sub(ignored.rstrip(), lambda match: re.sub(r"[^\r\n]", " ", match[0]), content, flags=re.DOTALL)
 
 
 def _first_declaration_index(family: str, content: str) -> int:
@@ -160,6 +158,7 @@ def _object_declarations(content: str) -> Iterable[tuple[str, str, int]]:
         ("program", r"^\s*PROGRAM\s+([A-Za-z_][A-Za-z0-9_]*)\b"),
         ("method", r"^\s*METHOD(?:\s+(?:PUBLIC|PRIVATE|PROTECTED|INTERNAL))?\s+([A-Za-z_][A-Za-z0-9_]*)\b"),
         ("action", r"^\s*ACTION\s+([A-Za-z_][A-Za-z0-9_]*)\b"),
+        ("transition", r"^\s*TRANSITION\s+([A-Za-z_][A-Za-z0-9_]*)\b"),
         ("property", r"^\s*PROPERTY(?:\s+(?:PUBLIC|PRIVATE|PROTECTED|INTERNAL))?\s+([A-Za-z_][A-Za-z0-9_]*)\b"),
         ("type", r"^\s*TYPE\s+([A-Za-z_][A-Za-z0-9_]*)\s*:"),
     ]
@@ -210,6 +209,7 @@ def _lint_public_object_names(path: str, content: str, domain_tokens: Iterable[s
         "program": "PRG_",
         "method": "M_",
         "action": "A_",
+        "transition": "T_",
         "property": "P_",
     }
     type_prefixes = ("E_", "ST_", "U_", "I_")
@@ -287,6 +287,8 @@ def _lint_comment_encoding(path: str, content: str) -> list[str]:
 
 def _lint_comment_and_dependency_quality(path: str, content: str) -> list[str]:
     issues: list[str] = []
+    dependencies = parse_library_dependencies(content)
+    issues.extend(f"{path}: {issue}" for issue in dependencies.issues)
 
     for match in LEGACY_LIBRARY_BRAND_PATTERN.finditer(content):
         issues.append(f"{path}:{_line_number(content, match.start())}: legacy source library brand must not appear in ST code or comments.")
@@ -297,6 +299,9 @@ def _lint_comment_and_dependency_quality(path: str, content: str) -> list[str]:
 
     for match in LIBRARY_DEPENDENCY_PATTERN.finditer(content):
         value = match.group("value")
+        declared = parse_library_dependencies(match.group(0))
+        if declared.dependencies and not declared.issues and all(item.get("company") for item in declared.dependencies):
+            continue
         if "原生库" in value:
             issues.append(f"{path}:{_line_number(content, match.start())}: library dependency must list concrete library names; '原生库' is forbidden.")
         if "CODESYS" in value or "CodeSys" in value:
@@ -438,7 +443,7 @@ def _lint_engineering_implementation_comments(path: str, family: str, content: s
 
 def _var_blocks(content: str) -> Iterable[tuple[str, int, str]]:
     block_pattern = re.compile(
-        r"^\s*(VAR(?:_(?:INPUT|OUTPUT|IN_OUT|TEMP|GLOBAL))?(?:\s+CONSTANT|\s+RETAIN)?)\b(?P<body>.*?)^\s*END_VAR\b",
+        r"^\s*(VAR(?:_(?:INPUT|OUTPUT|IN_OUT|TEMP|GLOBAL|EXTERNAL))?(?:\s+CONSTANT|\s+RETAIN)?)\b(?P<body>.*?)^\s*END_VAR\b",
         flags=re.MULTILINE | re.DOTALL,
     )
     for block_match in block_pattern.finditer(content):
@@ -507,7 +512,10 @@ def _lint_variable_declaration_style(path: str, content: str) -> list[str]:
     issues: list[str] = []
     declaration_pattern = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*:\s*([^;]+);")
 
-    for block_header, block_start, block_body in _var_blocks(content):
+    blocks = list(_var_blocks(content))
+    for structure in re.finditer(r"^\s*STRUCT(?P<body>.*?)^\s*END_STRUCT\b", content, re.MULTILINE | re.DOTALL):
+        blocks.append(("STRUCT", structure.start(), structure.group("body")))
+    for block_header, block_start, block_body in blocks:
         block_start_line = _line_number(content, block_start)
         declarations: list[tuple[int, str, int, int]] = []
 
@@ -574,60 +582,90 @@ def _lint_fb_error_contract(path: str, family: str, content: str) -> list[str]:
 
 def _lint_named_argument_call_style(path: str, content: str) -> list[str]:
     issues: list[str] = []
-    pending_calls: list[dict[str, object]] = []
+    # Mask strings and comments while retaining source offsets and line breaks.
+    masked = re.sub(
+        r"'(?:[^']|'')*'|\(\*[\s\S]*?\*\)|//[^\n]*",
+        lambda match: re.sub(r"[^\n]", " ", match[0]),
+        content,
+    )
+    starts = {match.end() - 1 for match in re.finditer(r"\b[A-Za-z_]\w*[ \t]*\(", masked)}
+    stack: list[tuple[int, list[int]]] = []
 
-    for line_index, line in enumerate(content.splitlines(), start=1):
-        code = _strip_line_comment(line).rstrip()
-        stripped = code.strip()
-        if not stripped:
-            if pending_calls:
-                issues.append(f"{path}:{line_index}: blank line inside named argument call is forbidden.")
-            continue
+    def column(offset: int) -> int:
+        return offset - masked.rfind("\n", 0, offset) - 1
 
-        if re.search(r"\b[A-Za-z_][A-Za-z0-9_]*\s*\([^)]*(?::=|=>)[^)]*\)\s*;", stripped):
-            issues.append(f"{path}:{line_index}: named argument call must use multiline pin format.")
+    for token in re.finditer(r"[(),\[\]]", masked):
+        pos = token.start()
+        if token[0] in "([":
+            stack.append((pos, []))
+        elif token[0] == "," and stack:
+            stack[-1][1].append(pos)
+        elif token[0] in ")]" and stack:
+            opening, commas = stack.pop()
+            if opening not in starts:
+                continue
+            bounds = [opening, *commas, pos]
+            pins = []
+            for left, right in zip(bounds, bounds[1:]):
+                pin = re.match(r"\s*([A-Za-z_]\w*)[ \t]*(:=|=>)", masked[left + 1:right])
+                if pin:
+                    pins.append((left + 1 + pin.start(1), left + 1 + pin.start(2)))
+            if not pins:
+                continue
+            first = pins[0][0]
+            opening_line = _line_number(content, opening)
+            pin_lines = [_line_number(content, start) for start, _ in pins]
+            closing_line = _line_number(content, pos)
+            if pin_lines[0] != opening_line:
+                issues.append(f"{path}:{opening_line}: first named argument must follow the opening '(' on the same line.")
+            if len(pin_lines) != len(set(pin_lines)):
+                issues.append(f"{path}:{opening_line}: named argument call must use multiline pin format for multiple pins.")
+            if any(column(start) != column(first) for start, _ in pins[1:]):
+                issues.append(f"{path}:{opening_line}: named argument pin names must align with the first pin.")
+            if len({column(operator) for _, operator in pins}) > 1:
+                issues.append(f"{path}:{opening_line}: named argument operator columns must align within each call.")
+            if not masked[masked.rfind("\n", 0, pos) + 1:pos].strip():
+                issues.append(f"{path}:{closing_line}: call closing ')' must follow the last argument on the same line.")
+            if re.search(r"\n[ \t]*\n", content[opening:pos]):
+                issues.append(f"{path}:{opening_line}: blank line inside named argument call is forbidden.")
 
-        if re.search(r"\b[A-Za-z_][A-Za-z0-9_]*\s*\(\s*$", code):
-            pending_calls.append({"pin_column": len(line) - len(line.lstrip(" ")) + 4, "operator_columns": []})
-            continue
+    return issues
 
-        if pending_calls and (":=" in stripped or "=>" in stripped):
-            expected_column = int(pending_calls[-1]["pin_column"])
-            actual_column = len(line) - len(line.lstrip(" "))
-            if actual_column != expected_column:
-                issues.append(f"{path}:{line_index}: named argument pin must use {expected_column} spaces indentation.")
 
-            operator_match = re.search(r":=|=>", line)
-            if operator_match:
-                operator_columns = pending_calls[-1]["operator_columns"]
-                assert isinstance(operator_columns, list)
-                operator_columns.append(operator_match.start())
-
-        if stripped in {");", ") THEN"} and pending_calls:
-            call_state = pending_calls.pop()
-            expected_column = int(call_state["pin_column"])
-            actual_column = len(line) - len(line.lstrip(" "))
-            if actual_column != expected_column:
-                issues.append(f"{path}:{line_index}: call closing ');' must align with pins.")
-            operator_columns = call_state["operator_columns"]
-            assert isinstance(operator_columns, list)
-            if len(set(operator_columns)) > 1:
-                issues.append(f"{path}:{line_index}: named argument ':=' columns must align within each call.")
-
+def _lint_bool_method_comment(path: str, content: str) -> list[str]:
+    issues = []
+    for method in re.finditer(r"(?im)^\s*METHOD\b[^\n:]*:\s*BOOL\b", content):
+        previous = content[:method.start()].splitlines()
+        for line in reversed(previous):
+            s = line.strip()
+            if s.startswith("///") and "功能" in s:
+                if re.search(r"\bTRUE\b", s, re.I) and re.search(r"\bFALSE\b", s, re.I):
+                    break
+            if s and not s.startswith(("//", "{")):
+                issues.append(f"{path}:{_line_number(content, method.start())}: BOOL method function comment must state TRUE and FALSE return conditions.")
+                break
+        else:
+            issues.append(f"{path}:{_line_number(content, method.start())}: BOOL method function comment must state TRUE and FALSE return conditions.")
     return issues
 
 
 def _lint_case_else(path: str, content: str) -> list[str]:
     issues: list[str] = []
-    scan_content = _mask_comments_and_strings(content)
-    for match in re.finditer(r"\bCASE\b", scan_content):
-        end_match = re.search(r"\bEND_CASE\b", scan_content[match.end():])
-        if not end_match:
-            issues.append(f"{path}:{_line_number(content, match.start())}: CASE must end with END_CASE.")
-            continue
-        block = scan_content[match.start(): match.end() + end_match.end()]
-        if not re.search(r"^\s*ELSE\b", block, flags=re.MULTILINE):
-            issues.append(f"{path}:{_line_number(content, match.start())}: CASE must include ELSE branch.")
+    stack: list[tuple[str, int, bool]] = []
+    for match in re.finditer(r"\b(?:CASE|END_CASE|IF|END_IF|ELSE)\b", _mask_comments_and_strings(content), re.I):
+        keyword = match[0].upper()
+        if keyword in {"CASE", "IF"}:
+            stack.append((keyword, match.start(), False))
+        elif keyword == "ELSE" and stack and stack[-1][0] == "CASE":
+            kind, start, _ = stack[-1]
+            stack[-1] = (kind, start, True)
+        elif keyword.startswith("END_") and stack and stack[-1][0] == keyword[4:]:
+            kind, start, has_else = stack.pop()
+            if kind == "CASE" and not has_else:
+                issues.append(f"{path}:{_line_number(content, start)}: CASE must include ELSE branch.")
+    for kind, start, _ in stack:
+        if kind == "CASE":
+            issues.append(f"{path}:{_line_number(content, start)}: CASE must end with END_CASE.")
     return issues
 
 
@@ -652,23 +690,63 @@ def _lint_empty_pins(path: str, content: str) -> list[str]:
     return issues
 
 
-def _lint_real_equality(path: str, content: str) -> list[str]:
+_ST_NAME = r"[A-Za-z_]\w*"
+_TYPE_DECLARATION = re.compile(
+    rf"(?:^|;)\s*({_ST_NAME}(?:\s*,\s*{_ST_NAME})*)\s*:\s*({_ST_NAME})\s*(?=;|:=)", re.M,
+)
+_MEMBER_REFERENCE = rf"{_ST_NAME}(?:[ \t]*\.[ \t]*{_ST_NAME})*"
+_LEFT_REFERENCE = re.compile(rf"(?<![\w.])({_MEMBER_REFERENCE})\s*$")
+_RIGHT_REFERENCE = re.compile(rf"\s*({_MEMBER_REFERENCE})\b")
+
+
+def _declared_types(content: str) -> dict[str, str]:
+    return {
+        name.strip().upper(): match[2].upper()
+        for match in _TYPE_DECLARATION.finditer(content)
+        for name in match[1].split(",")
+    }
+
+
+def _struct_types(contents: Iterable[str]) -> dict[str, dict[str, str]]:
+    structs: dict[str, dict[str, str]] = {}
+    for content in contents:
+        for match in re.finditer(
+            rf"\bTYPE\s+({_ST_NAME})\s*:\s*STRUCT\b(.*?)\bEND_STRUCT\b",
+            _mask_comments_and_strings(content), re.I | re.S,
+        ):
+            name, members = match[1].upper(), _declared_types(match[2])
+            structs[name] = {} if name in structs and structs[name] != members else members
+    return structs
+
+
+def _reference_type(ref: str, variables: dict[str, str], structs: dict[str, dict[str, str]]) -> str:
+    root, *members = (part.strip().upper() for part in ref.split("."))
+    current = variables.get(root, "")
+    for member in members:
+        current = structs.get(current, {}).get(member, "")
+    return current
+
+
+def _lint_real_equality(path: str, content: str, structs: dict[str, dict[str, str]]) -> list[str]:
     issues: list[str] = []
-    real_vars: set[str] = set()
-    for match in re.finditer(r"^\s*([a-z][A-Za-z0-9_]*)\s*:\s*(?:REAL|LREAL)\b", content, flags=re.MULTILINE):
-        real_vars.add(match.group(1))
-    if not real_vars:
-        return issues
-    for line_index, line in enumerate(content.splitlines(), start=1):
-        code = _strip_line_comment(line)
-        if ":=" in code or "<>" in code or "<=" in code or ">=" in code:
-            continue
-        if "=" not in code:
-            continue
-        for var_name in real_vars:
-            if re.search(rf"\b{re.escape(var_name)}\b\s*=", code) or re.search(rf"=\s*\b{re.escape(var_name)}\b", code):
-                issues.append(f"{path}:{line_index}: REAL/LREAL equality must use tolerance comparison.")
-                break
+    masked = _mask_comments_and_strings(content)
+    boundaries = re.finditer(r"^[ \t]*// === (?:METHOD|ACTION|PROPERTY|GET|SET)\b", content, re.M)
+    offsets = [0, *(match.start() for match in boundaries), len(content)]
+    owner: dict[str, str] = {}
+    for start, end in zip(offsets, offsets[1:]):
+        segment = masked[start:end]
+        local = {name: kind for _, _, body in _var_blocks(segment) for name, kind in _declared_types(body).items()}
+        if start == 0:
+            owner = local
+        variables = owner | local
+        for operator in re.finditer(r"<>|(?<![:<>=])=(?![=>])", segment):
+            left = _LEFT_REFERENCE.search(segment, segment.rfind("\n", 0, operator.start()) + 1, operator.start())
+            right = _RIGHT_REFERENCE.match(segment, operator.end())
+            if any(ref and _reference_type(ref[1], variables, structs) in {"REAL", "LREAL"} for ref in (left, right)):
+                line = _line_number(content, start + operator.start())
+                message = f"{path}:{line}: REAL/LREAL equality must use tolerance comparison."
+                if not issues or issues[-1] != message:
+                    issues.append(message)
     return issues
 
 
@@ -723,7 +801,10 @@ def _lint_enum_values(path: str, family: str, content: str) -> list[str]:
     return issues
 
 
-def lint_file_content(path: str, family: str, content: str, domain_tokens: Iterable[str] = ()) -> list[str]:
+def lint_declaration_content(
+    path: str, family: str, content: str, domain_tokens: Iterable[str] = ()
+) -> list[str]:
+    """Apply the ST declaration rules to a declaration with an external body."""
     issues: list[str] = []
     effective_family = family if family != "unknown" else infer_family(path, content)
     issues.extend(_lint_line_spacing(path, content))
@@ -733,18 +814,30 @@ def lint_file_content(path: str, family: str, content: str, domain_tokens: Itera
     issues.extend(_lint_public_object_names(path, content, domain_tokens))
     issues.extend(_lint_attributes(path, effective_family, content))
     issues.extend(_lint_file_header(path, effective_family, content))
+    issues.extend(_lint_variable_declaration_style(path, content))
+    issues.extend(_lint_enum_values(path, effective_family, content))
+    issues.extend(lint_enum_element_comments(path, content))
+    return issues
+
+
+def lint_file_content(
+    path: str, family: str, content: str, domain_tokens: Iterable[str] = (),
+    *, structs: dict[str, dict[str, str]] | None = None,
+) -> list[str]:
+    issues = lint_declaration_content(path, family, content, domain_tokens)
+    effective_family = family if family != "unknown" else infer_family(path, content)
     issues.extend(_lint_implementation_header(path, effective_family, content))
     issues.extend(_lint_engineering_implementation_comments(path, effective_family, content))
-    issues.extend(_lint_variable_declaration_style(path, content))
     issues.extend(_lint_named_argument_call_style(path, content))
-    issues.extend(_lint_enum_values(path, effective_family, content))
+    issues.extend(_lint_bool_method_comment(path, content))
+    issues.extend(lint_paragraph_layout(path, content))
     if effective_family not in EXECUTABLE_FAMILIES:
         return issues
     issues.extend(_lint_fb_error_contract(path, effective_family, content))
     issues.extend(_lint_case_else(path, content))
     issues.extend(_lint_var_temp_fb_instances(path, content))
     issues.extend(_lint_empty_pins(path, content))
-    issues.extend(_lint_real_equality(path, content))
+    issues.extend(_lint_real_equality(path, content, structs if structs is not None else _struct_types([content])))
     issues.extend(_lint_unsigned_minus_one_loop(path, content))
     return issues
 
@@ -765,22 +858,35 @@ def lint_manifest(skill_dir: Path, manifest: dict) -> SemanticLintResult:
 
 def _iter_project_files(root: Path) -> Iterable[Path]:
     for path in sorted(root.rglob("*.st")):
-        if any(part in EXCLUDED_PROJECT_DIRS for part in path.parts):
+        if any(part in EXCLUDED_PROJECT_DIRS for part in path.relative_to(root).parts):
             continue
         yield path
 
 
 def lint_project_root(root: Path) -> SemanticLintResult:
     issues: list[str] = []
-    checked_files = 0
+    sources: dict[str, str] = {}
     root = root.resolve()
+    if not root.is_dir():
+        return SemanticLintResult(passed=False, issues=[f"{root}: ST source directory is missing or invalid."])
     domain_tokens = _domain_tokens_from_root(root)
     for file_path in _iter_project_files(root):
-        content = file_path.read_text(encoding="utf-8")
         relative_path = file_path.relative_to(root).as_posix()
-        checked_files += 1
-        issues.extend(lint_file_content(relative_path, infer_family(file_path, content), content, domain_tokens))
-    return SemanticLintResult(passed=not issues, issues=issues, checked_files=checked_files)
+        try:
+            content = file_path.read_text(encoding="utf-8")
+        except (OSError, UnicodeError) as exc:
+            issues.append(f"{relative_path}: failed to read ST source: {exc}")
+            continue
+        if not content.strip():
+            issues.append(f"{relative_path}: empty ST source.")
+            continue
+        sources[relative_path] = content
+    if not sources:
+        issues.append("No ST source files were checked.")
+    structs = _struct_types(sources.values())
+    for path, content in sources.items():
+        issues.extend(lint_file_content(path, infer_family(path, content), content, domain_tokens, structs=structs))
+    return SemanticLintResult(passed=not issues, issues=issues, checked_files=len(sources))
 
 
 def _write_report(path: Path, root: Path, result: SemanticLintResult) -> None:
@@ -799,8 +905,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="CODESYS ST semantic and style gate.")
     parser.add_argument("--root", type=Path, help="Scan all .st files under a CODESYS mirror project root.")
     parser.add_argument("--output", type=Path, help="Write a JSON report.")
-    parser.add_argument("--strict", action="store_true", help="Reserved for fail-closed project review gates.")
+    parser.add_argument("--strict", action="store_true", help="Require an explicit nonempty project source root.")
     args = parser.parse_args()
+    if args.strict and args.root is None:
+        parser.error("--strict requires --root")
 
     skill_dir = Path(__file__).resolve().parent.parent
     if args.root is not None:

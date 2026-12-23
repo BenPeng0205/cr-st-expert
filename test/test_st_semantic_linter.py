@@ -492,14 +492,22 @@ class StSemanticLinterTests(unittest.TestCase):
 
         self.assertTrue(any("should use 'i' prefix" in issue for issue in issues))
 
-    def test_rejects_single_line_named_argument_call(self) -> None:
+    def test_accepts_single_line_single_named_argument_call(self) -> None:
         issues = lint_file_content(
             "FB_Test.st",
             "function_block",
             "iLimitedSpeed := F_LimitSpeed(iValue := iTargetSpeed);",
         )
 
-        self.assertTrue(any("named argument call must use multiline pin format" in issue for issue in issues))
+        self.assertEqual([], issues)
+
+    def test_bool_method_comment_identifies_both_return_values(self) -> None:
+        declaration = "METHOD PUBLIC M_Bind : BOOL"
+        issues = lint_file_content("FB_Test.st", "function_block", declaration)
+        self.assertTrue(any("TRUE and FALSE" in issue for issue in issues))
+        documented = "/// 功能    : 轴绑定成功返回 TRUE，否则返回 FALSE。\n" + declaration
+        self.assertFalse(any("TRUE and FALSE" in issue for issue in
+                             lint_file_content("FB_Test.st", "function_block", documented)))
 
     def test_rejects_call_closing_not_aligned_with_pins(self) -> None:
         issues = lint_file_content(
@@ -514,7 +522,7 @@ class StSemanticLinterTests(unittest.TestCase):
             ),
         )
 
-        self.assertTrue(any("call closing ');' must align with pins" in issue for issue in issues))
+        self.assertTrue(any("call closing ')' must follow the last argument" in issue for issue in issues))
 
     def test_rejects_unaligned_call_pin_operators(self) -> None:
         issues = lint_file_content(
@@ -530,7 +538,7 @@ class StSemanticLinterTests(unittest.TestCase):
             ),
         )
 
-        self.assertTrue(any("named argument ':=' columns must align" in issue for issue in issues))
+        self.assertTrue(any("named argument operator columns must align" in issue for issue in issues))
 
     def test_rejects_blank_line_inside_named_argument_call(self) -> None:
         issues = lint_file_content(
@@ -559,10 +567,8 @@ class StSemanticLinterTests(unittest.TestCase):
                     "    iTargetSpeed : INT  := 0;     // 目标速度",
                     "END_VAR",
                     "",
-                    "fbMotor(",
-                    "    bEnable      := bEnable,",
-                    "    iTargetSpeed := iTargetSpeed",
-                    "    );",
+                    "fbMotor(bEnable      := bEnable,",
+                    "        iTargetSpeed := iTargetSpeed);",
                 ]
             ),
         )

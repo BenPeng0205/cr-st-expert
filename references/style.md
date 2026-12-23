@@ -10,7 +10,8 @@
 
 | 类型   | 符号    | 位置         | 用途              |
 |------|-------|------------|-----------------|
-| 段落注释 | `///` | 代码段落上方     | 逻辑分区、多行说明       |
+| 大段/完整说明 | `///` | 大段或功能说明上方 | 主要逻辑分区、文件头与完整功能说明 |
+| 小段说明 | `//` | 所属小段首条代码前 | 解释小段职责，紧贴代码 |
 | 行内注释 | `//`  | 代码行右侧      | 说明单行代码          |
 
 禁止使用 `(* *)` 注释方式。
@@ -64,6 +65,10 @@ TYPE E_Mode :
 
 ### 注释层级
 
+每个逻辑小段完成一个明确职责；小段之间必须有且仅有一行真实空行。即使下一段已有小段说明，也必须按“上段代码结束 → 一行空行 → // 小段说明 → 紧接所属代码”排列，注释不能代替空行，小段说明与所属首条代码之间不能空行。IF 等控制块内部同样适用；同一小段连续的相关赋值、同组触发器调用保持紧凑，调用引脚内部不插空行。大段用 /// 分隔，小段用 // 说明，行尾 // 补充边界。较长或各有独立含义的ELSE/ELSIF分支之间空一行，短小判断不机械拆段；连续向外收束的END_IF/END_CASE之间不插空行。
+
+完整正向候选：[FB_RunPermit](../examples/candidates/paragraph-layout/FB_RunPermit.st)。结构检查不代替职责与语义人工审核；旧黄金样本保留原始字节，其历史排版不覆盖当前标准。
+
 连续长代码中，使用两级注释区分主要段落和次要段落：
 
 **大段分隔**（主要逻辑区块，如状态机主体、持续运行区、初始化区）：
@@ -80,7 +85,7 @@ END_CASE;
 **小段注释**（大段内的次要逻辑分组）：
 
 ```st
-/// 边沿检测（无条件，每周期调用）
+// 边沿检测（无条件，每周期调用）
 rtrigStart(
     CLK := bStartCmd
     );
@@ -88,7 +93,7 @@ rtrigStop(
     CLK := bStopCmd
     );
 
-/// 状态变化检测
+// 状态变化检测
 IF eState <> ePrevState THEN
     bFirstScan := TRUE;
     ePrevState := eState;
@@ -102,7 +107,7 @@ END_IF;
 /// 持续运行逻辑
 /// =======================================================================
 
-/// 边沿检测（无条件，每周期调用）
+// 边沿检测（无条件，每周期调用）
 rtrigStart(
     CLK := bStartCmd
     );
@@ -110,7 +115,7 @@ rtrigStop(
     CLK := bStopCmd
     );
 
-/// 状态变化检测
+// 状态变化检测
 IF eState <> ePrevState THEN
     bFirstScan := TRUE;
     ePrevState := eState;
@@ -119,7 +124,7 @@ IF eState <> ePrevState THEN
         );
 END_IF;
 
-/// 超时定时器（无条件调用）
+// 超时定时器（无条件调用）
 tonActingTimeout(
     IN := (eState = E_State.iStarting),
     PT := tActingTimeout
@@ -131,11 +136,12 @@ tonActingTimeout(
 CASE eState OF
 
     E_State.iIdle:
-        /// 进入动作
+        // 进入动作
         IF bFirstScan THEN
             bFirstScan := FALSE;
             bRunning   := FALSE;
         END_IF;
+
         IF rtrigStart.Q THEN
             eState := E_State.iRunning;
         END_IF;
@@ -195,24 +201,40 @@ END_CASE;
 ### 功能块调用格式
 
 ```st
-fbMotor(
-    bEnable         := bStart,
-    iSpeedSet       := iTargetSpeed,
-    bRunning        => bMotorRun,
-    iActualSpeed    => iFeedback
-    );
+fbMotor(bEnable      := bStart,
+        iSpeedSet    := iTargetSpeed,
+        bRunning     => bMotorRun,
+        iActualSpeed => iFeedback);
 ```
 
-引脚每行一个，使用空格补齐让 `:=` 和 `=>` 对齐，结尾 `);` 缩进对齐。输出引脚只有在存在语义匹配的接收变量时才使用 `=>` 映射，禁止为了格式完整把输出机械接到含义不匹配的变量。
+- 带命名引脚的 FB 和方法调用把首个引脚写在左括号后，其余引脚逐行对齐首个引脚名。用空格同时对齐分配运算符 := 和 =>，右括号与最后一个实参同行。单引脚可整行写完。长实参的续行缩进跟随表达式，下一个引脚回到引脚列。
+- 同类业务受理条件优先按允许执行的方向表达。反向提前退出适用于明显简化表达、减少嵌套或保护引用访问。长判断每行一个业务谓词，连接符在行尾注释之前，最后一项同行写 THEN。执行体只比 IF 深一级，END_IF 对齐 IF。保留原括号分组、短路和实际参数边界。
+- CASE 工步按故障优先、成功推进、其余保持组织。先验引用，再读结果属性；明确故障先记录失败步再跳转。未完成的异步请求继续留在当前步；只有当拍可判定成败的工步才可用 ELSE 表达失败。
+- 返回 BOOL 的方法在声明前的 /// 功能 注释中说明 TRUE 和 FALSE 的实际条件，可用“否则返回 FALSE”。例如 M_Bind 首次绑定或再次传入同一轴返回 TRUE，已绑定后传入其他轴返回 FALSE。
 
-### 复杂条件换行
+### 长条件和工步转移示例
 
-```st
-IF (bStart = TRUE) AND
-    (iCounter < cnMaxCount) AND
-    (rTemp > 20.0) THEN
+```iecst
+IF bAxisBound AND              // 设备轴已完成绑定
+   fbPower.Status AND          // 驱动确认轴可用
+   NOT bStopReleased THEN      // 停止释放过渡已结束
     bReady := TRUE;
 END_IF;
+
+CASE eStep OF
+    E_ProcessStep.iWaitPower:
+        // 无效引用和原生命令错误都结束本次工步。
+        IF (itfPower = 0) OR_ELSE itfPower.P_Error THEN
+            eFailedStep := eStep;
+            eStep := E_ProcessStep.iFailed;
+        ELSIF itfPower.P_Done THEN
+            eStep := E_ProcessStep.iMove;
+        END_IF;
+ELSE
+    // 未识别的工步进入故障处理。
+    eFailedStep := eStep;
+    eStep := E_ProcessStep.iFailed;
+END_CASE;
 ```
 
 ---
@@ -327,6 +349,7 @@ END_VAR
 
 ## 格式检查清单
 
+- [ ] 小段之间有且仅一行真实空行，小段 // 说明前有分隔、后紧贴所属代码；同段赋值/调用引脚紧凑
 - [ ] 使用 4 个空格缩进，禁止 Tab
 - [ ] 变量声明使用空格补齐，让 `:` / `:=` / `//` 三列尽量对齐
 - [ ] 运算符和逗号两侧有空格
@@ -336,6 +359,7 @@ END_VAR
 - [ ] FB / FC 有 `{attribute 'hide_all_locals'}`
 - [ ] PRG / PROGRAM 没有 `{attribute 'hide_all_locals'}`
 - [ ] ENUM 有 `{attribute 'qualified_only'}` + `{attribute 'strict'}`
+- [ ] ENUM 每个元素均有自己的中文 `//` 行尾语义注释，状态/模式/标志边界经过人工审核，不能把中文存在性检查当成语义通过
 - [ ] GVL 有 `{attribute 'qualified_only'}`
 - [ ] 文件头没有编程人员、时间、版本
 - [ ] 文件头 `库依赖` 明确；无外部库写 `暂无`，未知外部依赖写待确认
@@ -345,3 +369,5 @@ END_VAR
 - [ ] 注释解释了当前对象的实际算法、状态保持、边界分支、单位换算或函数调用语义，没有使用泛化模板话术凑数量
 - [ ] 数字公差和经验常量只写用途与工程边界，不展开替代常量比较
 - [ ] 有物理单位的变量注释使用 `[unit]` 格式
+
+功能及数据去向、接口角色、工程步骤、返回结果与边界的注释表达，统一执行 [rules/commenting.md](../rules/commenting.md) 的“工程步骤注释”；不另外创造固定句式或注释数量要求。

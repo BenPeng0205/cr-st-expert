@@ -370,7 +370,19 @@ END_VAR
 
 如果你还没接触过 Skill，可以把它理解成一套给 AI 编程助手读取的工作说明和配套资料。cr-st-expert 包含入口文件、详细规范、模板和示例，安装时应保留完整目录，不能只复制入口文件。
 
-把完整技能目录部署到支持 Skill 的 AI 助手中，具体位置以助手的技能配置为准。确认它已识别、加载 `cr-st-expert`，就可以用普通的话提出任务。基础使用不要求 Python、CLI、ST Graph 或运动技能，附带检查脚本可以选择使用。
+把完整技能目录安装到助手支持的位置，确认宿主能识别 `cr-st-expert`。只读审查可以直接使用规则。受控起草需要 Python 3.10 或更高版本，以及本机 Codex CLI 或兼容生成器。
+
+### 受控起草与首稿检查
+
+起草前检查会读取完整必读规范，并核对已确认的对象、接口、库依赖和关键行为。受控入口仅在检查返回 `ready` 时启动生成器。对于支持的完整对象，首稿通过静态检查后才交付。缺资料、工具不可用或静态规则不通过都会停止对应流程。普通会话是否自动选中技能取决于宿主及本次会话。
+
+```text
+python -X utf8 scripts/draft_preflight.py contract.json
+python -X utf8 scripts/controlled_draft.py contract.json --codex
+python -X utf8 scripts/st_semantic_linter.py --root st-source --strict
+```
+
+输入格式和示例见[产品契约](docs/product-contract.md)，版本差异见[更新记录](CHANGELOG.md)。
 
 **写代码：**
 
@@ -414,6 +426,6 @@ SyncBridge 把工程代码带进 AI 工作流；cr-st-expert 则把编程要求�
 
 ## 下载与部署
 
-[下载完整部署 ZIP](https://github.com/BenPeng0205/cr-st-expert/raw/refs/heads/main/downloads/cr-st-expert-4.0.0-standalone.zip) · [部署说明](deploy/README.md) · [MIT 许可](LICENSE)
+[发布下载与 SHA-256 校验](https://github.com/BenPeng0205/cr-st-expert/releases) · [部署说明](deploy/README.md) · [MIT 许可](LICENSE)
 
 当前公开的是源码与规则资料，尚未完成完整的独立干净机器验收，包内元数据保留 `NOT_RELEASE_ELIGIBLE`。

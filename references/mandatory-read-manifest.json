@@ -1,8 +1,14 @@
 {
   "schema_version": "1.0",
   "skill_name": "cr-st-expert",
-  "purpose": "人工规范审查所需的本技能资料，不要求执行脚本。",
+  "purpose": "起草任何 CODESYS ST 前必须完整读取的规范资料，也用于审查已有代码。",
   "fail_closed": true,
+  "generation_prerequisites": {
+    "apply_before": "first_st_draft",
+    "required": ["complete_mandatory_read_order", "object_specific_generation_contract"],
+    "on_incomplete": "block_st_drafting",
+    "scope": "新增和修改的 ST，含聊天片段、工程对象、库、测试及临时稿。"
+  },
   "mandatory_read_order": [
     {
       "path": "SKILL.md",
@@ -14,11 +20,11 @@
     },
     {
       "path": "references/style.md",
-      "reason": "注释、缩进、对齐、实现区、属性声明和格式规则。"
+      "reason": "注释层级、小段职责与真实空行、缩进、对齐、实现区及属性格式规则。"
     },
     {
       "path": "rules/formatting.md",
-      "reason": "格式硬规则和 CODESYS mirror 聚合段格式。"
+      "reason": "小段之间有且仅一行空行、调用引脚及 CODESYS mirror 聚合段格式硬规则。"
     },
     {
       "path": "rules/commenting.md",
@@ -50,7 +56,7 @@
     },
     {
       "path": "references/rules/type-system.md",
-      "reason": "IEC 类型系统、显式转换和跨类型赋值风险。"
+      "reason": "IEC 类型系统、ENUM 逐元素中文语义注释、显式转换和跨类型赋值风险。"
     },
     {
       "path": "references/iec-prohibitions.md",

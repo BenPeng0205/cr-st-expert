@@ -35,6 +35,12 @@ SCRIPT_FILES_WITH_REGEX = {
     "repository_consistency.py",
     "st_semantic_linter.py",
 }
+BLOCK_COMMENT_DETECTION_SOURCES = {
+    ("scripts", "enum_comment_check.py"),
+    ("scripts", "paragraph_layout_check.py"),
+    ("test", "test_enum_element_comments.py"),
+    ("test", "test_paragraph_layout.py"),
+}
 POLICY_FILES = {
     "golden-sample-policy.md",
 }
@@ -151,7 +157,7 @@ def check_repository(skill_dir: Path) -> ConsistencyResult:
     issues: list[str] = []
     stale_metadata = re.compile(r"更新时间|更新日期|适用版本|最后更新|版本历史|\*\*版本\*\*|> 版本:|> 更新日期:")
     bare_units = re.compile(r"//[^\n\[]*\b(?:rpm|N\.m|mm/s²|mm/s|mm|ms)\b", re.IGNORECASE)
-    single_line_named_call = re.compile(r"\w+\([^\n)]*:=.*\)")
+    single_line_named_call = re.compile(r"\w+\([^\n)]*(?::=|=>)[^\n)]*,\s*\w+\s*(?::=|=>)[^\n)]*\)")
 
     for path in _iter_files(skill_dir):
         rel_path = path.relative_to(skill_dir)
@@ -180,9 +186,9 @@ def check_repository(skill_dir: Path) -> ConsistencyResult:
             for line_number, line in enumerate(text.splitlines(), start=1):
                 stripped = line.strip()
                 if single_line_named_call.search(stripped) and not stripped.startswith("re.compile"):
-                    issues.append(f"{rel_path}:{line_number}: named argument call should be multi-line.")
+                    issues.append(f"{rel_path}:{line_number}: multiple named pins must be on separate lines.")
 
-        if "(*" in text or "*)" in text:
+        if rel_path.parts not in BLOCK_COMMENT_DETECTION_SOURCES and ("(*" in text or "*)" in text):
             allowed = "禁用 `(* *)`" in text or "禁止 `(* *)`" in text or "禁止使用 `(* ... *)`" in text
             if path.name not in INTENTIONAL_TEST_FILES | SCRIPT_FILES_WITH_REGEX | POLICY_FILES and "antipatterns" not in path.name and not allowed:
                 issues.append(f"{rel_path}: IEC block comment syntax detected.")

@@ -99,7 +99,11 @@ END_VAR
 TYPE E_Mode : (eStop := 0, eRun := 1) INT;
 
 // ✅ 正确：INT 枚举用 i 前缀，WORD 枚举用 w 前缀
-TYPE E_Mode : (iStop := 0, iRun := 1) INT;
+TYPE E_Mode :
+(
+    iStop := 0, // 停止：等待新的运行请求
+    iRun := 1   // 运行：当前任务尚未结束
+) INT;
 ```
 
 ---
@@ -148,7 +152,11 @@ TYPE E_Mode : (iStop := 0, iRun := 1) INT;
 // ✅ 正确
 {attribute 'qualified_only'}
 {attribute 'strict'}
-TYPE E_Mode : (iStop := 0, iRun := 1) INT;
+TYPE E_Mode :
+(
+    iStop := 0, // 停止：等待新的运行请求
+    iRun := 1   // 运行：当前任务尚未结束
+) INT;
 ```
 
 ---

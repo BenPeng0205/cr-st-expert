@@ -384,7 +384,19 @@ That is how the handbook becomes practical: its expectations are visible in name
 
 A skill is a set of instructions and supporting resources that an AI coding assistant can read. cr-st-expert includes an entry point, detailed rules, templates, and examples. Keep the whole directory rather than copying only `SKILL.md`.
 
-Install it in a skill location supported by your assistant, then confirm that `cr-st-expert` and its referenced resources are loaded. Basic use does not require Python, a CLI, a graph service, or a motion-control skill. The bundled checking scripts are optional.
+Install the complete directory as a skill and confirm that your assistant can discover `cr-st-expert`. A read-only review can use the rules directly. Controlled drafting requires Python 3.10 or newer and either a local Codex CLI or a compatible generator.
+
+### Controlled drafting and first-draft checks
+
+The drafting preflight reads every required rule and checks the confirmed object, interface, dependencies, and critical behavior. The controlled entry launches a generator only after preflight returns `ready`. For supported complete objects, it checks the first draft before returning any source. Missing facts, unavailable tools, and static findings stop this workflow. Automatic skill selection depends on the host and can vary across conversations.
+
+```text
+python -X utf8 scripts/draft_preflight.py contract.json
+python -X utf8 scripts/controlled_draft.py contract.json --codex
+python -X utf8 scripts/st_semantic_linter.py --root st-source --strict
+```
+
+See the [contract example](docs/product-contract.md) and [version history](CHANGELOG.md).
 
 **Write code**
 
@@ -426,7 +438,7 @@ SyncBridge brings engineering code into the AI workflow; cr-st-expert brings the
 
 ## Download and installation
 
-[Download the standalone ZIP](https://github.com/BenPeng0205/cr-st-expert/raw/refs/heads/main/downloads/cr-st-expert-4.0.0-standalone.zip) · [Deployment guide](deploy/README.md) · [MIT license](LICENSE)
+[Releases and SHA-256 checksums](https://github.com/BenPeng0205/cr-st-expert/releases) · [Deployment guide](deploy/README.md) · [MIT license](LICENSE)
 
 Keep `SKILL.md` directly inside the `cr-st-expert` folder, alongside its supporting directories. Most detailed rules are currently in Chinese; this homepage is an English product introduction, not a complete English localization of the rule library.
 

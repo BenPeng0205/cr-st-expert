@@ -23,9 +23,9 @@
 {attribute 'strict'}
 TYPE E_Mode :
 (
-    iStop   := 0,
-    iRun    := 1,
-    iError  := 2
+    iStop   := 0, // 停止：等待新的运行请求
+    iRun    := 1, // 运行：当前任务尚未结束
+    iError  := 2  // 错误：禁止正常推进，等待复位
 ) INT;
 END_TYPE
 ```

@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 PUBLIC_FILES = (
-    "SKILL.md", "README.md", "README.zh-CN.md", "LICENSE", "requirements.txt", "config.yaml",
+    "SKILL.md", "README.md", "README.zh-CN.md", "CHANGELOG.md", "LICENSE", "requirements.txt", "config.yaml",
     "command.yaml", "test-prompts.json", "deploy/README.md",
     "docs/product-contract.md", "docs/golden-sample-policy.md",
     "docs/离线POU测试规则.md",

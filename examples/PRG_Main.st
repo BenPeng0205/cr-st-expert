@@ -24,12 +24,10 @@ GVL_System.bSystemReady := TRUE;
 GVL_System.eSystemState := E_SystemState.iRunning;
 
 // FB 调用使用命名引脚多行格式，便于核对接口与人工审查。
-fbMotorController(
-    bEnable         := GVL_System.bSystemReady,
-    bRun            := bStartCommand,
-    bReset          := bResetCommand,
-    iRequestedSpeed := GVL_System.iLineSpeedSetpoint
-    );
+fbMotorController(bEnable         := GVL_System.bSystemReady,
+                  bRun            := bStartCommand,
+                  bReset          := bResetCommand,
+                  iRequestedSpeed := GVL_System.iLineSpeedSetpoint);
 
 // 调用完成后再回写反馈和故障状态，避免上层读取到上周期的中间值。
 GVL_System.iLineSpeedFeedback := fbMotorController.iActualSpeed;

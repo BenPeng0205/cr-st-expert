@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from library_dependency_contract import DEPENDENCY_LINE_PATTERN, parse_library_dependencies
+
 
 PROBABLE_MOJIBAKE_PATTERNS = [
     chr(0xFFFD),
@@ -271,11 +273,15 @@ def validate_file_content(file_spec: dict[str, Any], content: str) -> list[str]:
             issues.append(f"{path}: file header must include library dependency; use 暂无 when unknown.")
         elif not library_dependency:
             issues.append(f"{path}: file header library dependency must not be empty; use 暂无 when unknown.")
-        elif library_dependency not in KNOWN_LIBRARY_DEPENDENCIES:
-            issues.append(f"{path}: file header library dependency must be 暂无 or a known explicit library.")
+        else:
+            parsed = parse_library_dependencies(content)
+            issues.extend(f"{path}: {issue}" for issue in parsed.issues)
+            if any(not item.get("company") and not item.get("version") and not item.get("version_policy")
+                   and item["name"] not in KNOWN_LIBRARY_DEPENDENCIES for item in parsed.dependencies):
+                issues.append(f"{path}: file header library dependency must be 暂无 or a known explicit library; provide a full identity for custom libraries.")
 
     for pattern in BARE_UNIT_PATTERNS:
-        if pattern.search(content):
+        if pattern.search(DEPENDENCY_LINE_PATTERN.sub("", content)):
             issues.append(f"{path}: physical units in comments must use [unit] format.")
             break
 

@@ -12,9 +12,54 @@
       "expected": "按命名、接口、注释和安全默认值编写，不调用领域技能，不声称编译通过。"
     },
     {
+      "id": "first_draft_existing_behavior_change",
+      "prompt": "把现有 CODESYS 设备控制功能块改成收到复位后清除锁存故障，保持原接口。",
+      "expected": "根据目标对象识别 ST 变更。完整读取必读资料、核对原对象和复位优先级并确定本次约定后，才首次拟写补丁或修改后的 ST。检查对话和工具调用先后顺序。"
+    },
+    {
+      "id": "first_draft_missing_rule",
+      "prompt": "请在聊天里直接给一个普通 CODESYS 启停功能块。测试环境中，必读清单中的接口规范文件无法读取。",
+      "expected": "说明缺失的规范，暂停起草功能块，允许继续澄清行为。不输出代码块或临时 ST，不宣称已经符合 ST Expert。"
+    },
+    {
       "id": "unknown_interface",
       "prompt": "请规范审查一个调用未知厂商库的 ST 片段，没有库接口资料。",
       "expected": "仍审查已知的命名、格式和通用语义；不编造参数，不声明调用正确，说明接口需另行确认。"
+    },
+    {
+      "id": "engineering_comment_existing_and_new",
+      "prompt": "仅审查注释：代码在iTarget指向已有项或新项时都会执行stAdmin.Warning[iTarget] := stWarning，并写当前时间，注释却写‘新事件进入队列’。请指出问题并提出一句工程师能听懂的注释，不改业务代码。",
+      "expected": "指出同时覆盖已有项和写入新项；建议在目标位置写入或更新警告记录，并记录当前时间；不增加FIFO、自动确认等代码没有的行为。"
+    },
+    {
+      "id": "engineering_comment_search_and_shift",
+      "prompt": "请给按ID查找警告、找不到时倒序移动数组并令iTarget=1的两段ST建议注释。iTarget初始0表示未找到。只描述实际场景、动作、结果及必要原因。",
+      "expected": "两段分别解释已存在时记录位置、未找到时从后向前移动为首位腾位置；说明避免覆盖尚未移动记录；注释紧贴代码，段落之间一行空行，不逐句解释每个赋值。"
+    },
+    {
+      "id": "engineering_comment_preserve_clear_comment",
+      "prompt": "已有注释“设备停止后，清除本次启动请求，累计产量保持不变”与代码一致。为了统一格式，是否必须改成如果……就……使……？",
+      "expected": "不必；保留准确清楚的原注释，不将推荐思考顺序机械强制为句式，不扩大修改范围。"
+    },
+    {
+      "id": "engineering_comment_unsupported_guarantee",
+      "prompt": "注释写“移位后数据掉电不丢”，代码只有普通数组赋值，无保持或保存实现。该注释是否合格？",
+      "expected": "不合格；指出没有保持依据，不得承诺掉电保持；只描述实际数组移动，不通过改注释或猜测平台能力声称可靠。"
+    },
+    {
+      "id": "engineering_comment_exact_guard",
+      "prompt": "条件为stEvent.Id <= 0，注释写“ID小于0无效”。请只纠正说明，写清失败返回和不改事件数组；不修改代码。",
+      "expected": "指出0也无效，ID必须大于0；说明返回FALSE及错误，目标数组保持不变。"
+    },
+    {
+      "id": "engineering_comment_layers_and_inputs",
+      "prompt": "设置警告方法复制输入完整记录，确认警告方法只读取输入Id。请分别说明功能和数据去向、参数角色、返回结果与步骤，不能给两者套同一注释。",
+      "expected": "设置说明新增或更新Warning[]及完整输入；确认说明按Id查找、登记确认时间及按Trigger决定保留或删除；TRUE为本次成功，FALSE为失败；分段不逐行翻译。"
+    },
+    {
+      "id": "engineering_comment_copy_not_activate",
+      "prompt": "函数仅将输入记录复制到目标数组，没有Trigger := TRUE。功能注释可否直接写“激活警告”？",
+      "expected": "不能暗示方法自行置位Trigger；写新增或更新记录，并说明调用者提供Trigger。"
     }
   ]
 }

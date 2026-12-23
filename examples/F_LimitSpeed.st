@@ -20,8 +20,6 @@ END_VAR
 ///           : 2. 函数只做无状态限幅，不保存跨周期状态
 /// =======================================================================
 // LIMIT 只做纯函数限幅，避免调用方在多个 POU 中重复编写边界判断。
-F_LimitSpeed := LIMIT(
-    MN := iMin,
-    IN := iValue,
-    MX := iMax
-    );
+F_LimitSpeed := LIMIT(MN := iMin,
+                      IN := iValue,
+                      MX := iMax);

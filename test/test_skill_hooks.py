@@ -36,6 +36,17 @@ class SkillHookTests(unittest.TestCase):
             self.assertNotIn("..", Path(item["path"]).parts)
         self.assertFalse(manifest["optional_review_gate"]["required"])
 
+    def test_generation_prerequisites_apply_before_drafting(self) -> None:
+        manifest = json.loads((ROOT / "references/mandatory-read-manifest.json").read_text(encoding="utf-8"))
+        prerequisites = manifest["generation_prerequisites"]
+        self.assertEqual(prerequisites["apply_before"], "first_st_draft")
+        self.assertEqual(
+            prerequisites["required"],
+            ["complete_mandatory_read_order", "object_specific_generation_contract"],
+        )
+        self.assertEqual(prerequisites["on_incomplete"], "block_st_drafting")
+        self.assertFalse(manifest["optional_review_gate"]["required"])
+
 
 if __name__ == "__main__":
     unittest.main()

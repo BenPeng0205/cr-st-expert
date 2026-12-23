@@ -23,11 +23,15 @@
 | FUNCTION       | `F_`   | `F_CalculateSpeed`   | —       |
 | METHOD         | `M_`   | `M_Initialize`       | —       |
 | ACTION         | `A_`   | `A_Start`            | —       |
+| PROPERTY       | `P_`   | `P_IsReady`          | —       |
+| 命名 TRANSITION | `T_`   | `T_FillComplete`     | —       |
 | STRUCT         | `ST_`  | `ST_AxisRef`         | `st`    |
 | ENUM           | `E_`   | `E_MotorMode`        | `e`     |
 | UNION          | `U_`   | `U_DataConvert`      | `u`     |
 | INTERFACE      | `I_`   | `I_Control`          | `itf`   |
 | GVL            | `GVL_` | `GVL_System`         | —       |
+
+命名 TRANSITION 的主体描述条件成立时的工艺事件。SFC 图内直接写入的布尔表达式沿用其变量、成员或函数本来的命名。
 
 ### 公共对象名禁止下划线污染
 
@@ -145,24 +149,24 @@
 
 ## 枚举元素命名
 
-枚举元素根据枚举的底层类型使用对应前缀：
+枚举元素根据枚举的底层类型使用对应前缀。每个元素还必须有自己的中文 `//` 行尾注释，说明状态/模式边界；不能只靠英文标识符解释含义：
 
 ```st
 // INT 类型枚举 → i 前缀
 TYPE E_Mode :
 (
-    iStop   := 0,
-    iRun    := 1,
-    iError  := 2
+    iStop   := 0, // 停止：不执行正常处理，等待运行请求
+    iRun    := 1, // 运行：按当前参数执行处理
+    iError  := 2  // 错误：阻断正常处理，等待消因复位
 ) INT;
 END_TYPE
 
 // WORD 类型枚举（位域）→ w 前缀
 TYPE E_Status :
 (
-    wNone   := 16#0000,
-    wActive := 16#0001,
-    wError  := 16#8000
+    wNone   := 16#0000, // 无标志：当前没有有效状态位
+    wActive := 16#0001, // 激活：对象已进入有效工作状态
+    wError  := 16#8000  // 错误：存在尚未清除的异常
 ) WORD;
 END_TYPE
 ```
